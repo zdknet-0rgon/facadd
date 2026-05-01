@@ -93,16 +93,105 @@ Each specialist must verify:
 
 **MANDATORY**: All FACADD specialists MUST use jCodeMunch for code exploration.
 
-```markdown
-## Code Exploration Rules
-1. NEVER use Read for .go files
-2. NEVER use Grep/Bash for source exploration
-3. ALWAYS use jCodeMunch:
-   - search_symbols with detail_level=compact, token_budget=2000
-   - get_symbol with context_lines=3
-   - get_blast_radius before refactoring
-4. Max 2000 tokens retrieved per call
+### Why jCodeMunch?
+
+Sub-agentes se petan con JSON EOF al leer ficheros Go completos (miles de líneas). jCodeMunch recupera por byte offset exacto — solo la función necesaria (50-200 líneas), manteniendo cada llamada < 2000 tokens.
+
+### Workflow Obligatorio para Código Go
+
 ```
+list_repos → index_folder (si falta) → search_symbols → get_symbol_source → get_blast_radius → Edit
+```
+
+### Formatos de ID de Símbolos Go
+
+Los IDs siguen el patrón: `{ruta-relativa}::{nombre-símbolo}#{kind}`
+
+| Tipo | Ejemplo |
+|------|---------|
+| Función | `pkg/jwt/jwt.go::ValidateToken#function` |
+| Método | `pkg/jwt/jwt.go::ValidateToken#method` |
+| Struct | `internal/server/server.go::Server#struct` |
+| Interface | `internal/auth/service.go::Authenticator#interface` |
+| Test | `config/config_test.go::TestValidate_Production_RequiresAuthToken#function` |
+
+**Nota**: El `kind` real puede variar. Usa `search_symbols` para descubrir el ID exacto de cualquier símbolo.
+
+### Tools Clave y Configuración Óptima
+
+```yaml
+search_symbols:
+  repo: "local/brAIngram-1b5c9d6e"  # Obtener de list_repos
+  query: "nombreFuncion"
+  detail_level: "compact"           # Siempre compact para auditorías
+  max_results: 5                    # Limitar para no saturar contexto
+  token_budget: 2000                # Hard limit por llamada
+
+get_symbol_source:
+  repo: "local/brAIngram-1b5c9d6e"
+  symbol_id: "pkg/jwt/jwt.go::ValidateToken#method"
+  detail_level: "compact"
+  context_lines: 3                  # 3 líneas antes/después es suficiente
+
+get_blast_radius:
+  repo: "local/brAIngram-1b5c9d6e"
+  symbol_id: "pkg/jwt/jwt.go::ValidateToken#method"
+  depth: 1                          # 1 nivel de profundidad para auditorías rápidas
+
+get_context_bundle:
+  repo: "local/brAIngram-1b5c9d6e"
+  symbol_id: "pkg/jwt/jwt.go::ValidateToken#method"
+  max_related: 5                    # Símbolos relacionados relevantes
+```
+
+### Reglas de Exploración de Código
+
+1. **NUNCA** usar `Read` para archivos `.go` — siempre jCodeMunch
+2. **NUNCA** usar `Grep`/`Bash` (`rg`, `cat`, etc.) para explorar código fuente
+3. **SIEMPRE** empezar con `list_repos` para verificar que el repo está indexado
+4. **SIEMPRE** usar `detail_level=compact` y `token_budget=2000`
+5. **SIEMPRE** verificar que tokens recuperados < 2000 antes de proseguir
+6. **SIEMPRE** usar `get_blast_radius` antes de sugerir refactorizaciones
+
+### Template de Prompt de Delegación para Sub-agentes
+
+Cuando delegues una tarea de auditoría Go a un sub-agente, usa este template:
+
+```markdown
+SKILL: Load `~/.config/opencode/skills/facadd-auditor/SKILL.md` before starting.
+
+## Contexto
+- Proyecto: brAIngram (Go)
+- Repo jCodeMunch: local/brAIngram-1b5c9d6e
+- Área de auditoría: {auth/jwt/performance/etc}
+
+## Workflow Obligatorio jCodeMunch
+1. `list_repos` — confirmar repo indexado
+2. `search_symbols` — encontrar símbolos relevantes
+   - detail_level=compact, max_results=5, token_budget=2000
+3. `get_symbol_source` — inspeccionar implementación
+   - symbol_id="{ruta}::{nombre}#{kind}", context_lines=3
+4. `get_blast_radius` — evaluar impacto de cambios (depth=1)
+5. `get_context_bundle` — entender dependencias (max_related=5)
+
+## Restricciones
+- ❌ NO usar Read para archivos .go
+- ❌ NO usar Grep/Bash para código fuente
+- ❌ NO recuperar >2000 tokens en una sola llamada
+- ✅ SIEMPRE citar symbol_id en cada hallazgo
+
+## Entregable
+Devolver hallazgos en formato FACADD con evidencia jCodeMunch.
+```
+
+### Troubleshooting
+
+| Problema | Causa | Solución |
+|----------|-------|----------|
+| `repo not found` | Repo no indexado | Ejecutar `index_folder` con `use_ai_summaries=false` |
+| `symbol not found` | ID incorrecto | Usar `search_symbols` primero para obtener ID exacto |
+| Tokens > 2000 | detail_level too high | Cambiar a `compact`, reducir `context_lines` |
+| Salida truncada | JSON muy largo | El output usa formato `#MUNCH/1 enc=ss1`, parsear con cuidado |
 
 ## Scoring Rubric
 
@@ -113,6 +202,82 @@ Each specialist must verify:
 | 61-75 | MEDIUM — Notable issues | Fix within 2 sprints |
 | 76-90 | LOW — Minor improvements | Backlog |
 | 91-100 | Excellent — Exceeds standards | Document as reference |
+
+## Advanced Audit Methodologies (Research-Based)
+
+### OWASP Secure Code Review Framework
+
+**Phase 1: Preparation** (Mandatory before any audit)
+1. Understand application architecture and business requirements
+2. Gather threat models and previous security findings
+3. Identify critical assets and high-risk functions
+4. Review security requirements and documentation
+5. Map application boundaries and dependencies
+6. Analyze overall security architecture
+7. Review security incident history
+8. Audit all third-party libraries
+
+**Phase 2: Review Process**
+- **Baseline Review**: Full codebase examination
+- **Diff-Based Review**: Analyze impact on existing security controls
+  - Identify modified files and affected components
+  - Assess impact on existing security controls
+  - Understand the purpose of changes
+  - Prioritize high-risk modifications
+  - Verify security at modified trust boundaries
+  - Check new integrations
+  - Ensure no security regression
+  - Apply relevant security patterns
+
+**Phase 3: Evidence Collection**
+- Static code analysis reveals implementation weaknesses
+- Dynamic analysis (fuzz testing) validates input handling
+- Timing-based side-channel evaluation for crypto/performance
+- Trace reconstruction from audit logs
+- Differential forensic analysis between versions
+
+### Multi-Vector Analysis (Papers-Based)
+
+Inspired by "Security Audit of Intel ICE Driver" and "TraceLLM":
+
+| Vector | Tool/Method | Purpose |
+|--------|-------------|---------|
+| **Static Analysis** | AST parsing, dependency graph | Find structural vulnerabilities |
+| **Dynamic Analysis** | Fuzz testing, runtime checks | Validate input handling |
+| **Behavioral Analysis** | Timing side-channels, resource usage | Detect covert channels |
+| **Trace Analysis** | Audit log correlation, execution paths | Reconstruct attack scenarios |
+| **Differential** | Version comparison, blame attribution | Identify when bugs introduced |
+
+### Audit Trail & Logging (OWASP-Based)
+
+**Immutable Audit Logs**:
+```json
+{
+  "id": "secure-random-token",
+  "tenant_id": "tenant-context",
+  "user_id": "actor-id",
+  "action": "audit_action_name",
+  "details": {"component": "pkg/jwt", "finding": "CRIT-01"},
+  "timestamp": "2026-05-01T18:00:00Z",
+  "ip_address": "source-ip",
+  "user_agent": "agent-info"
+}
+```
+
+**Critical Events to Log**:
+- SQL injection attempts (CRITICAL level)
+- Auth bypass attempts
+- Schema migrations
+- Configuration changes
+- Token validation failures
+
+### Community Transparency (Reddit-Based)
+
+- Publish audit methodologies openly (like CipherShed)
+- Maintain healthy skepticism — verify, don't trust
+- Pre-production audits are mandatory, not optional
+- Security whitepapers document decisions
+- Volumetric auditing: scan everything, verify responses
 
 ## Output Format
 
@@ -127,12 +292,18 @@ Each specialist returns:
    - Evidence: {code snippet or jCodeMunch reference}
    - Impact: {what breaks}
    - Fix: {specific remediation}
+   - OWASP Category: {A01/A05/etc} (if applicable)
 
 ### Verifications
+- [x] Preparation phase completed
 - [x] Existence verified
 - [x] Implementation inspected
-- [ ] Security audit (skipped: out of scope)
+- [x] Static analysis performed
+- [ ] Dynamic analysis (skipped: out of scope)
+- [ ] Behavioral analysis (skipped: out of scope)
+- [x] Security audit (OWASP-based)
 - [x] Test coverage checked
+- [x] Audit trail reviewed
 
 ### Recommendations
 1. Priority P0: {critical fix}
@@ -163,3 +334,9 @@ Save all audits with:
 4. **Evidence Required**: Every finding must reference a symbol_id or file_path
 5. **Trend Analysis**: Compare with previous audits (same topic_key prefix)
 6. **Actionable Output**: Every finding must have a specific remediation
+7. **Preparation Phase**: Mandatory OWASP-style preparation before any audit
+8. **Multi-Vector Analysis**: Combine static + dynamic + behavioral analysis
+9. **Audit Trail**: All findings logged to immutable audit trail with tenant isolation
+10. **Diff-Based Reviews**: For incremental changes, analyze security impact on existing controls
+11. **Pre-Production Gate**: No deploy without passing FACADD audit
+12. **Community Transparency**: Publish methodologies, maintain skepticism, verify everything
