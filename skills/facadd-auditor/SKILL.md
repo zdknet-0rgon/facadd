@@ -193,6 +193,130 @@ Devolver hallazgos en formato FACADD con evidencia jCodeMunch.
 | Tokens > 2000 | detail_level too high | Cambiar a `compact`, reducir `context_lines` |
 | Salida truncada | JSON muy largo | El output usa formato `#MUNCH/1 enc=ss1`, parsear con cuidado |
 
+---
+
+## TypeScript Support (v1.2)
+
+### Workflow Obligatorio para Código TypeScript
+
+```
+list_repos → index_folder (si falta) → search_symbols → get_symbol_source → get_blast_radius → Edit
+```
+
+### Formatos de ID de Símbolos TypeScript
+
+Los IDs siguen el patrón: `{ruta-relativa}::{nombre-símbolo}#{kind}`
+
+| Tipo | Ejemplo |
+|------|---------|
+| Función | `src/core/bdi/belief-state.ts::createEmptyBeliefState#function` |
+| Método | `src/engine/cvss.ts::classifyEQ1#method` |
+| Clase | `src/engine/executor.ts::ToolRegistry#class` |
+| Interface | `src/core/types.ts::BeliefState#type` |
+| Constante | `src/core/types.ts::AUTH_LEVEL_ORDER#constant` |
+| Enum | `src/core/types.ts::AuthLevelSchema#constant` |
+| Test | `src/core/bdi/__tests__/belief-state.test.ts::TestBeliefState#function` |
+
+### Context7 Integration (MANDATORY para TypeScript)
+
+Cada especialista TypeScript DEBE consultar Context7 antes de implementar:
+
+```yaml
+# Context7 queries por tipo de auditoría
+security_audit:
+  - context7_query_docs("/websites/zod_dev_v4", "z.string z.object schema validation security")
+  - context7_query_docs("/microsoft/typescript", "TypeScript security patterns input validation")
+
+architecture_audit:
+  - context7_query_docs("/microsoft/typescript", "TypeScript module boundaries dependency inversion")
+  - context7_query_docs("/websites/zod_dev_v4", "schema composition avoiding circular imports")
+
+infrastructure_audit:
+  - context7_query_docs("/vitest-dev/vitest", "vitest coverage thresholds configuration 2025")
+  - context7_query_docs("/typescript-eslint/typescript-eslint", "strictTypeChecked configuration")
+
+quality_audit:
+  - context7_query_docs("/microsoft/typescript", "TypeScript strict mode noImplicitAny")
+  - context7_query_docs("/vitest-dev/vitest", "vitest describe it expect TypeScript test patterns")
+```
+
+### TypeScript-Specific Checklist
+
+Además del checklist general, cada especialista TypeScript debe verificar:
+
+- [ ] **Type Safety**: No `any` types in production code
+- [ ] **Zod Validation**: All external inputs validated with Zod schemas
+- [ ] **Import Extensions**: All imports use `.js` extension (nodenext requirement)
+- [ ] **Strict Mode**: tsconfig has `strict: true`
+- [ ] **Barrel Exports**: index.ts files export all public API
+- [ ] **Test Coverage**: Coverage thresholds configured and enforced
+- [ ] **ESLint**: Type-checked rules enabled (recommendedTypeChecked or strictTypeChecked)
+- [ ] **Error Handling**: All async operations have try/catch
+- [ ] **Null Safety**: No non-null assertions (`!`) in production code
+
+### Template de Prompt de Delegación para Sub-agentes TypeScript
+
+```markdown
+SKILL: Load `~/.config/opencode/skills/facadd-auditor/SKILL.md` before starting.
+
+## Contexto
+- Proyecto: {project-name} (TypeScript)
+- Repo jCodeMunch: {repo-id}
+- Área de auditoría: {security/architecture/quality/infrastructure}
+
+## Context7 Obligatorio
+ANTES de auditar, consultar:
+1. context7_query_docs("/websites/zod_dev_v4", "z.object schema validation best practices")
+2. context7_query_docs("/microsoft/typescript", "TypeScript strict mode module boundaries")
+
+## Workflow Obligatorio jCodeMunch
+1. `list_repos` — confirmar repo indexado
+2. `search_symbols` — encontrar símbolos relevantes
+   - detail_level=compact, max_results=5, token_budget=2000
+3. `get_symbol_source` — inspeccionar implementación
+   - symbol_id="{ruta}::{nombre}#{kind}", context_lines=3
+4. `get_blast_radius` — evaluar impacto de cambios (depth=1)
+5. `get_context_bundle` — entender dependencias (max_related=5)
+
+## Restricciones
+- ❌ NO usar Read para archivos .ts grandes (>200 líneas)
+- ❌ NO usar Grep/Bash para código fuente
+- ❌ NO recuperar >2000 tokens en una sola llamada
+- ✅ SIEMPRE citar symbol_id en cada hallazgo
+- ✅ SIEMPRE usar Context7 antes de implementar
+
+## Entregable
+Devolver hallazgos en formato FACADD con evidencia jCodeMunch + Context7.
+```
+
+### TypeScript Audit Patterns
+
+#### Type Safety Audit
+```typescript
+// Check for: any types, non-null assertions, type assertions
+grep -r ": any\|as any\|<any>\|!." --include="*.ts" src/
+```
+
+#### Zod Validation Audit
+```typescript
+// Check for: bare z.string() without .max(), missing validation
+grep -r "z\.string()\b" --include="*.ts" src/ | grep -v ".max("
+```
+
+#### Import Hygiene Audit
+```typescript
+// Check for: missing .js extensions, circular imports
+grep -r "from '\.\./" --include="*.ts" src/ | grep -v "\.js'"
+```
+
+#### Test Coverage Audit
+```typescript
+// Run coverage and check thresholds
+npm run coverage -- --reporter=text
+```
+
+---
+
 ## Scoring Rubric
 
 | Score | Description | Action |
